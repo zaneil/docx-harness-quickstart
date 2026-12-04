@@ -17,3 +17,5 @@ build/
 /evals/results/
 # run traces (--trace / --trace-dir)
 /traces/
+# PDFs the demo's agent exports
+/exports/

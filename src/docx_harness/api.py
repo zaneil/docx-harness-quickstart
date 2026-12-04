@@ -22,6 +22,7 @@ def create_agent(
     include_raw: bool = False,
     image_root: str | os.PathLike | None = None,
     tool_groups: Iterable[str] | None = None,
+    export_root: str | os.PathLike | None = None,
     system_prompt: str | None = None,
     max_steps: int = 40,
     on_event: EventCallback | None = None,
@@ -34,12 +35,15 @@ def create_agent(
     ``image_root`` limits the ``insert_image`` tool to files inside that folder;
     by default it can read any image file the process can. ``tool_groups``
     picks which built-in groups to offer (see ``TOOL_GROUPS``); all by default.
+    ``export_root`` limits where the ``export_pdf`` tool may write (offered
+    only when LibreOffice is installed); by default anywhere the process can.
     """
     if system_prompt is None:
         system_prompt = WORD_SYSTEM_PROMPT
         if doc.edits.track_changes:
             system_prompt = f"{system_prompt}\n\n{TRACK_CHANGES_PROMPT}"
-    registry = ToolRegistry(default_tools(doc, include_raw=include_raw, image_root=image_root, groups=tool_groups))
+    registry = ToolRegistry(default_tools(doc, include_raw=include_raw, image_root=image_root,
+                                           groups=tool_groups, export_root=export_root))
     for item in extra_tools:
         registry.register(item)
     return Agent(

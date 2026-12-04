@@ -25,7 +25,7 @@ from typing import Callable
 from urllib.parse import quote, unquote
 
 from docx_harness import (
-    AgentEvent, JsonlTrace, LLMClient, OpenRouterClient, PackageError, WordDocument, WordPackage, create_agent,
+    AgentEvent, JsonlTrace, LLMClient, OpenRouterClient, PackageError, WordDocument, WordPackage, create_agent, render,
 )
 from docx_harness.agent import DEFAULT_MODEL, format_usage
 
@@ -62,6 +62,7 @@ class Session:
             "pending": self.pending.text if self.pending else None,
             "track_changes": self.track_changes,
             "revisions": len(self.doc.revisions()),
+            "pdf": render.find_soffice() is not None,
         }
 
 
@@ -120,7 +121,8 @@ def make_handler(session: Session, model_label: str):
             if session.trace:
                 on_event = session.trace.chain(on_event)
             # Pictures come from the folder the server was started in, nowhere else.
-            return create_agent(session.doc, llm=session.llm_factory(), on_event=on_event, image_root=os.getcwd())
+            return create_agent(session.doc, llm=session.llm_factory(), on_event=on_event, image_root=os.getcwd(),
+                                export_root=Path.cwd() / "exports")
 
         @staticmethod
         def _trace_start(agent, instruction: str, mode: str) -> None:
@@ -155,6 +157,17 @@ def make_handler(session: Session, model_label: str):
                     200, data,
                     "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
                     {"Content-Disposition": f"attachment; filename*=UTF-8''{quote(session.name)}"},
+                )
+            elif self.path == "/download.pdf":
+                with session.lock:
+                    data, name = session.doc.package.to_bytes(), session.name
+                try:
+                    pdf = render.to_pdf(data)  # slow; outside the lock
+                except render.RenderError as exc:
+                    return self._json({"error": str(exc)}, 503)
+                self._send(
+                    200, pdf, "application/pdf",
+                    {"Content-Disposition": f"attachment; filename*=UTF-8''{quote(Path(name).stem + '.pdf')}"},
                 )
             else:
                 self._json({"error": "not found"}, 404)

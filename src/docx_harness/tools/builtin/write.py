@@ -16,6 +16,7 @@ from .common import (
     CREATABLE_STYLES,
     around,
     as_list,
+    confined_path,
     normalize_paragraphs,
     split_links,
     with_context,
@@ -45,14 +46,7 @@ _PARAGRAPHS_SCHEMA = {
 
 def write_tools(doc: WordDocument, image_root: str | os.PathLike | None = None) -> list[Tool]:
     def image_path(path: str) -> Path:
-        candidate = Path(str(path)).expanduser()
-        if image_root is None:
-            return candidate
-        root = Path(image_root).resolve()
-        resolved = (candidate if candidate.is_absolute() else root / candidate).resolve()
-        if root != resolved and root not in resolved.parents:
-            raise ValueError(f"Images can only be read from {root}. Give a path inside that folder.")
-        return resolved
+        return confined_path(path, image_root, "Images can only be read from")
 
     # ----------------------------------------------------------------- insert
 

@@ -58,6 +58,18 @@ def test_page_breaks_and_sources(tmp_path):
 
 
 @needs_renderer
+def test_export_pdf_tool_writes_a_real_pdf(tmp_path):
+    from docx_harness import ToolRegistry, default_tools
+
+    doc = WordDocument.open()
+    doc.insert_paragraph("Exported paragraph.")
+    registry = ToolRegistry(default_tools(doc, groups=["export"], export_root=tmp_path))
+    assert registry.execute("export_pdf", {"path": "memo"}).startswith("Saved ")
+    pages = render.read_pdf((tmp_path / "memo.pdf").read_bytes())
+    assert pages.page_of("Exported paragraph.") == 1
+
+
+@needs_renderer
 def test_sections_headers_and_footnotes_land_on_their_pages():
     doc = WordDocument.open()
     doc.set_header("Acme report")

@@ -102,6 +102,7 @@
     <button id="upload">Upload .docx</button>
     <button id="reset">New blank</button>
     <button id="download">Download</button>
+    <button id="download-pdf" title="Download as PDF (laid out by LibreOffice)">PDF</button>
     <input type="file" id="file" accept=".docx" hidden>
   </div>
   <div id="desk">
@@ -250,6 +251,8 @@ function render(state) {
   $("name").textContent = state.name + (state.revisions ? " · " + state.revisions + " tracked change" + (state.revisions === 1 ? "" : "s") : "");
   $("track").checked = !!state.track_changes;
   $("accept").hidden = $("reject").hidden = !state.revisions;
+  $("download-pdf").disabled = !state.pdf;
+  $("download-pdf").title = state.pdf ? "Download as PDF (laid out by LibreOffice)" : "PDF export needs LibreOffice installed";
   pending = !!state.pending;
   page.replaceChildren();
   if (!state.blocks.length) {
@@ -322,6 +325,22 @@ for (const action of ["accept", "reject"]) {
   };
 }
 $("download").onclick = () => { location.href = "/download"; };
+$("download-pdf").onclick = async () => {
+  // Fetch first so a conversion error shows in the chat instead of replacing the page.
+  const button = $("download-pdf");
+  button.disabled = true;
+  try {
+    const response = await fetch("/download.pdf");
+    if (!response.ok) throw new Error((await response.json()).error || response.statusText);
+    const url = URL.createObjectURL(await response.blob());
+    const link = Object.assign(document.createElement("a"), {
+      href: url, download: $("name").textContent.split(" · ")[0].replace(/\.docx$/i, "") + ".pdf",
+    });
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  } catch (err) { add("error", "PDF export failed: " + err.message); }
+  finally { button.disabled = false; }
+};
 $("upload").onclick = () => $("file").click();
 $("file").onchange = async () => {
   const file = $("file").files[0];
