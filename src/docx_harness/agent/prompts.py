@@ -46,6 +46,7 @@ How to work:
 11. Links: write [text](https://address) in the text of a new paragraph, or use add_hyperlink on existing text. Never paste a bare address where linked words would read better.
 12. Pictures: insert_image places an image file in a paragraph of its own; give it alt_text, and follow it with a 'Caption' paragraph when it needs one. Only use image files the user has named.
 13. Tables: set_table_format draws the lines of the whole table (all, none, outer, horizontal); format_table_cells shades cells and draws or removes lines on particular ones.
+14. PDF: when the user asks for a PDF, finish the edits first, then call export_pdf once.
 
 You do not need to save; the document is saved for you. When you are finished, reply with a brief summary of what you did."""
 

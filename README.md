@@ -123,7 +123,9 @@ pages.pages[0]                     # page 1's text, headers, footers and footnot
 pdf = render.to_pdf(doc)           # the PDF itself
 ```
 
-LibreOffice is a close stand-in for Word, not Word: page and line breaks can differ a little. The evals use it for their layout checks; the agent does not use it yet.
+LibreOffice is a close stand-in for Word, not Word: page and line breaks can differ a little. The evals use it for their layout checks.
+
+**PDF export.** When LibreOffice is installed the agent also gets an `export_pdf` tool (the `"export"` tool group), so "…and save it as report.pdf" works; `create_agent(doc, export_root="exports")` limits where it may write. `to_pdf` needs only LibreOffice, not pypdfium2. The demo UI has a **PDF** button next to **Download**.
 
 ## Architecture
 

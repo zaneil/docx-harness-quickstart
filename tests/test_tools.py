@@ -357,6 +357,31 @@ def test_tool_groups_and_availability(doc):
         raise AssertionError("an unknown group should be refused")
 
 
+def test_export_pdf(doc, monkeypatch, tmp_path):
+    from docx_harness import render
+
+    registry = ToolRegistry(default_tools(doc, export_root=tmp_path))
+    offered = lambda: {t["function"]["name"] for t in registry.to_openai_schema()}  # noqa: E731
+    monkeypatch.setattr(render, "find_soffice", lambda: None)
+    assert "export_pdf" not in offered()  # no LibreOffice: not offered
+    monkeypatch.setattr(render, "find_soffice", lambda: "/usr/bin/soffice")
+    assert "export_pdf" in offered()
+    assert not registry.get("export_pdf").read_only  # writes a file, so not in plan mode
+
+    monkeypatch.setattr(render, "to_pdf", lambda source: b"%PDF-1.7 " + b"x" * 3000)
+    result = registry.execute("export_pdf", {"path": "out/report"})
+    assert result == f"Saved {tmp_path.resolve() / 'out' / 'report.pdf'} (3 KB)."
+    assert (tmp_path / "out" / "report.pdf").read_bytes().startswith(b"%PDF")
+    assert registry.execute("export_pdf", {"path": "../escape.pdf"}).startswith("Error: PDFs can only be saved in")
+    assert not (tmp_path.parent / "escape.pdf").exists()
+
+    def missing(source):
+        raise render.RenderError("LibreOffice was not found. Install it.")
+
+    monkeypatch.setattr(render, "to_pdf", missing)
+    assert registry.execute("export_pdf", {"path": "x.pdf"}) == "Error: LibreOffice was not found. Install it."
+
+
 def test_structural_results_show_the_neighbourhood(doc):
     registry = ToolRegistry(default_tools(doc))
     registry.execute("insert_paragraphs", {"paragraphs": [{"text": f"p{i}"} for i in range(1, 4)]})

@@ -8,7 +8,7 @@ import urllib.request
 
 import pytest
 
-from docx_harness import WordDocument, WordPackage
+from docx_harness import WordDocument, WordPackage, render
 from demo.server import make_server
 
 from conftest import ScriptedLLM, assistant, call
@@ -33,6 +33,7 @@ def ui():
         body = json.dumps(payload).encode() if payload is not None else b""
         return [json.loads(line) for line in request(path, body).decode().splitlines()]
 
+    request.base = base
     yield llm, request, post_stream
     server.shutdown()
     server.server_close()
@@ -49,7 +50,28 @@ def test_page_and_empty_state(ui):
     assert b"not part of docx-harness" in page  # the page says it is a demo
     assert json.loads(request("/state")) == {
         "name": "document.docx", "blocks": [], "pending": None, "track_changes": False, "revisions": 0,
+        "pdf": render.find_soffice() is not None,
     }
+
+
+def test_download_pdf(ui, monkeypatch):
+    _, request, _ = ui
+    seen = []
+    monkeypatch.setattr(render, "to_pdf", lambda data: seen.append(data) or b"%PDF-1.7 fake")
+    req = urllib.request.Request(request.base + "/download.pdf")
+    with urllib.request.urlopen(req, timeout=10) as response:
+        assert response.read() == b"%PDF-1.7 fake"
+        assert response.headers["Content-Type"] == "application/pdf"
+        assert response.headers["Content-Disposition"].endswith("document.pdf")
+    WordPackage.from_bytes(seen[0])  # the current document, as .docx bytes
+
+    def fail(data):
+        raise render.RenderError("LibreOffice was not found.")
+
+    monkeypatch.setattr(render, "to_pdf", fail)
+    with pytest.raises(urllib.error.HTTPError) as caught:
+        request("/download.pdf")
+    assert caught.value.code == 503 and "LibreOffice" in json.loads(caught.value.read())["error"]
 
 
 def test_chat_streams_events_and_keeps_conversation(ui):

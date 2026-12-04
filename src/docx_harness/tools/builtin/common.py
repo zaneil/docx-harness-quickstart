@@ -3,7 +3,9 @@ describing the blocks around an edit so the model can see where it landed."""
 
 from __future__ import annotations
 
+import os
 import re
+from pathlib import Path
 from typing import Iterable
 
 from ...document import WordDocument
@@ -20,6 +22,20 @@ _MD_LINK = re.compile(r"\[([^\[\]]+)\]\(((?:https?://|mailto:)[^\s()]+)\)")
 # Note text styles are applied by add_footnote, so they are not offered.
 CREATABLE_STYLES = sorted({style.name.lower() for style in BUILTIN_STYLES
                            if style.type == "paragraph" and not style.name.endswith("note text")})
+
+
+def confined_path(path: str, root: str | os.PathLike | None, action: str) -> Path:
+    """``path`` as given when ``root`` is None; otherwise resolved against
+    ``root`` and refused when it lands outside it. ``action`` completes the
+    error message, e.g. "Images can only be read from"."""
+    candidate = Path(str(path)).expanduser()
+    if root is None:
+        return candidate
+    base = Path(root).resolve()
+    resolved = (candidate if candidate.is_absolute() else base / candidate).resolve()
+    if base != resolved and base not in resolved.parents:
+        raise ValueError(f"{action} {base}. Give a path inside that folder.")
+    return resolved
 
 
 def as_list(value) -> list:
