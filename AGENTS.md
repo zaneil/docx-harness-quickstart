@@ -14,7 +14,7 @@ Three layers with a strict one-way dependency: `agent` → `tools` → `document
 | Tools | `src/docx_harness/tools/` | LLM-callable functions with JSON schemas, in groups (`default_tools(doc, groups=...)`) | `agent` |
 | Agent | `src/docx_harness/agent/` | Generic async tool-calling loop, plan mode, LLM client | `document` (it knows nothing about Word) |
 
-`src/docx_harness/api.py` wires the three together (`create_agent`, `draft`, `adraft`, `adraft_many`). `cli.py` is a thin front end over `api.py`. `render.py` (like `trace.py`) sits beside them: it lays a document out as pages with LibreOffice for the evals, the tests and the `export_pdf` tool, imports only `document`, and is optional (LibreOffice plus the `render` extra, pypdfium2). `demo/` (repo root) is a demo chat UI over the public API; it is not part of the library or the wheel.
+`src/docx_harness/api.py` wires the three together (`create_agent`, `draft`, `adraft`, `adraft_many`). `cli.py` is a thin front end over `api.py`. `render.py` (like `trace.py`) sits beside them: it lays a document out as pages with LibreOffice for the evals, the tests and the `export_pdf` tool, imports only `document`, and is optional (LibreOffice plus the `render` extra, pypdfium2). `mcp_server.py` (the `docx-harness-mcp` command, `mcp` extra) serves the `tools` layer over MCP for clients that bring their own model; it imports `document`, `tools` and `render`, not `agent`. `demo/` (repo root) is a demo chat UI over the public API; it is not part of the library or the wheel.
 
 ## Commands
 
@@ -25,6 +25,7 @@ uv run pytest tests/test_render.py        # the renderer; skipped unless LibreOf
 uv run pytest tests/test_document.py -k replace   # one area
 uv run docx-harness "Draft a memo about X" -o memo.docx          # needs OPENROUTER_API_KEY in .env
 uv run docx-harness "Fix the typos" -i in.docx -o out.docx --plan
+uv run --extra mcp docx-harness-mcp --root docs   # MCP server over stdio for Claude Code, Cursor...; files only under --root
 uv run python -m demo                     # demo chat UI (not shipped) at http://127.0.0.1:8765
 uv run python -m demo --trace-dir traces  # also write each conversation to a JSONL trace (CLI: --trace PATH)
 uv run python scripts/build_template.py   # regenerate the bundled blank.docx after editing the script
@@ -52,6 +53,7 @@ Run `uv run pytest` before finishing any change. Tests use a scripted fake model
 | Add an eval task | One YAML file in `evals/tasks/<category>/` (format in `evals/README.md`); find block ids for its `solution` with `uv run python -m evals show <id>` | `uv run python -m evals check <id>`, `tests/test_evals.py` |
 | Change how documents are laid out as pages (LibreOffice, page text) | `render.py` (`to_pdf`, `read_pdf`, `Rendering.page_of`) | `tests/test_render.py` |
 | Change PDF export | `tools/builtin/export.py` (`export_pdf`, offered only while `render.find_soffice()` finds LibreOffice; `export_root` confines it); demo route `/download.pdf` in `demo/server.py` | `tests/test_tools.py`, `tests/test_render.py`, `tests/test_ui.py` |
+| Change the MCP server (lifecycle tools, path confinement, what is listed) | `mcp_server.py` (`Session`, `build_server`); document tools come from `default_tools` unchanged | `tests/test_mcp.py` |
 | Add an eval check or input step | `evals/checks.py` (`@check`), `evals/builder.py` (`@step`); add a case to `CASES` in the test and a row in `evals/README.md` | `tests/test_evals.py` |
 
 ## Minimal usage, for writing code against it
