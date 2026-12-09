@@ -20,14 +20,19 @@ Issues = "https://github.com/zaneil/docx-harness-quickstart/issues"
 
 [project.scripts]
 docx-harness = "docx_harness.cli:main"
+docx-harness-mcp = "docx_harness.mcp_server:main"
 
 [project.optional-dependencies]
 render = [
     "pypdfium2>=4.30",
 ]
+mcp = [
+    "mcp>=2.0",
+]
 
 [dependency-groups]
 dev = [
+    "mcp>=2.0",
     "pypdfium2>=4.30",
     "pytest>=8.0",
     "pytest-asyncio>=0.23",

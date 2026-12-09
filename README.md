@@ -127,6 +127,23 @@ LibreOffice is a close stand-in for Word, not Word: page and line breaks can dif
 
 **PDF export.** When LibreOffice is installed the agent also gets an `export_pdf` tool (the `"export"` tool group), so "…and save it as report.pdf" works; `create_agent(doc, export_root="exports")` limits where it may write. `to_pdf` needs only LibreOffice, not pypdfium2. The demo UI has a **PDF** button next to **Download**.
 
+### MCP server
+
+`docx-harness-mcp` serves the built-in tools over [MCP](https://modelcontextprotocol.io) (stdio), so Claude Code, Claude Desktop, Cursor and other MCP clients can edit Word files with their own model, without this repo's agent loop. It needs the `mcp` extra (`uv sync --extra mcp`, or `pip install "docx-harness-quickstart[mcp]"`).
+
+```bash
+# Claude Code: documents under ~/Documents/contracts only
+claude mcp add docx -- uv run --directory /path/to/docx-harness-quickstart docx-harness-mcp --root ~/Documents/contracts
+```
+
+Claude Desktop (`claude_desktop_config.json`):
+
+```json
+{"mcpServers": {"docx": {"command": "uv", "args": ["run", "--directory", "/path/to/docx-harness-quickstart", "docx-harness-mcp", "--root", "/Users/me/Documents"]}}}
+```
+
+The server holds one document at a time. The client calls `open_document` (or `new_document`), then the usual tools (`get_outline`, `insert_paragraphs`, `replace_text`...), then `save_document`; nothing is written until then. `open_document(track_changes=true)` records the edits as redlines. Every document, image and PDF path must be inside `--root` (default: the working folder). `--raw` adds `write_part_xml`. All tools are always listed (the tables and revisions tools answer with an error when there is nothing for them to do), and `export_pdf` only when LibreOffice is installed. Block ids last until the next `open_document`.
+
 ## Architecture
 
 ```
@@ -336,6 +353,7 @@ Not covered: edits made through `write_part_xml`; accepting or rejecting tracked
 - `write_part_xml` is off by default because a bad write can produce a file Word cannot open.
 - `insert_image` embeds a file from the machine the agent runs on into the document. Only PNG, JPEG and GIF data is accepted (checked by content, not by name, up to 20 MB), so other files cannot be smuggled in, but a picture the user did not mean to share could be. Set `image_root` wherever the instructions or the document come from someone else.
 - Link addresses are limited to `https`, `http` and `mailto`.
+- `docx-harness-mcp` opens, saves, embeds and exports files only inside `--root`; point it at the folder the client should work in, not your home folder.
 
 ## Evals
 
