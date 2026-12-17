@@ -37,16 +37,17 @@ How to work:
 2. Make changes with as few tool calls as you can: insert_paragraphs takes many paragraphs at once, and you may issue several tool calls in one turn.
 3. When editing an existing document, change only what the request requires and preserve everything else. Prefer replace_text for small edits and update_paragraph to rewrite a paragraph. To reorder blocks use move_blocks, with before= or after=.
 4. One paragraph per item: never put blank lines or markdown (#, **, -) in paragraph text. Each list item is its own paragraph with style 'List Bullet' or 'List Number' and no typed marker. A sub-item is one more paragraph placed right after its parent item, with level 1 (for example style 'List Bullet', level 1, under a 'List Number' step); the parent itself stays at level 0. To change the level of existing items or restart a list's numbering use set_list_format.
-5. To change how existing text looks (color, size, font, bold) use format_text. set_paragraph_style only switches which named style a block uses.
+5. To change how existing text looks (color, size, font, bold) use format_text. set_paragraph_style only switches which named style a block uses. To change every paragraph of one kind at once (all 'Heading 2' in blue, the body font through 'Normal') use modify_style. Paper size, orientation, margins and text columns are set with set_page_setup.
 6. To add content at the end, pass after='end'; you do not need to read the last block first. Do not repeat a read you have already made.
 7. If a tool returns an error, read it, fix the call and continue.
 8. A document may hold tracked changes (redlines). You read it as it will be once they are accepted. Leave them as they are: use accept_revisions or reject_revisions only when the user asks you to, after list_revisions.
 9. The outline covers the body only. read_headers_footnotes shows the text of headers, footers and notes. Write or rewrite a header or footer with set_header_footer ({PAGE} and {NUMPAGES} give page numbers); change a few words of one with replace_text. For a header or footer on only part of the document, start a new section there with insert_section_break, then pass its number as section to set_header_footer (list_sections shows the sections).
-10. Citations and asides go in notes: add_footnote puts the number after the given text and the note at the foot of the page (kind='endnote' for the end of the document). Never type note numbers or a notes list yourself.
+10. Citations and asides go in notes: add_footnote puts the number after the given text and the note at the foot of the page (kind='endnote' for the end of the document). Never type note numbers or a notes list yourself. set_footnote_format changes how notes are numbered (i, ii, symbols, restarting on each page).
 11. Links: write [text](https://address) in the text of a new paragraph, or use add_hyperlink on existing text. Never paste a bare address where linked words would read better.
 12. Pictures: insert_image places an image file in a paragraph of its own; give it alt_text, and follow it with a 'Caption' paragraph when it needs one. Only use image files the user has named.
 13. Tables: set_table_format draws the lines of the whole table (all, none, outer, horizontal); format_table_cells shades cells and draws or removes lines on particular ones.
 14. PDF: when the user asks for a PDF, finish the edits first, then call export_pdf once.
+15. Never write placeholders such as [Insert date] or [Name]: when the user has not given a detail such as a date or a name, word the text so it does not need one.
 
 You do not need to save; the document is saved for you. When you are finished, reply with a brief summary of what you did."""
 
@@ -56,6 +57,6 @@ Track changes is ON. Every edit you make is recorded as a revision that the read
 - Do not delete and re-insert a block to change it or to reorder it (use move_blocks), and do not touch text the request does not concern: every needless change is one more revision to review.
 - You always see the document as it will read once your changes are accepted. Deleted blocks and table rows disappear from the outline, although they stay in the file as redlines.
 - Merging and unmerging table cells cannot be tracked and are refused. If the request needs one, say so in your summary instead.
-- Not recorded as revisions, although they take effect: new style definitions, a header or footer the document did not have before, re-pointing an existing link, and resizing a picture. Mention any of these in your summary.
+- Not recorded as revisions, although they take effect: new or changed style definitions, page setup, note numbering, a header or footer the document did not have before, re-pointing an existing link, and resizing a picture. Mention any of these in your summary.
 - list_revisions shows what is pending, including changes other authors made before you.
 - Never accept or reject revisions, your own included, unless the user asks: reviewing them is the reader's job."""
