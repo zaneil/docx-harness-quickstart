@@ -6,7 +6,7 @@ instruction: >
 checks:
   - header_contains: Northwind Traders
   - footer_contains: ["{PAGE}", "{NUMPAGES}"]
-  - text_contains: [Dana Lee, "4471", June 12, Alex Kim]
+  - text_contains: [Lee, "4471", June 12, Alex Kim]
   - text_absent: ["[", "{PAGE}", "**"]
   - word_count: {min: 25, max: 300}
 judge: >

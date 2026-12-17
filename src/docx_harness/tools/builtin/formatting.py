@@ -6,7 +6,7 @@ from typing import Literal, Optional
 
 from ...document import WordDocument
 from ..base import Tool, tool
-from .common import as_list
+from .common import as_list, describe_page
 
 
 def format_tools(doc: WordDocument) -> list[Tool]:
@@ -65,6 +65,105 @@ def format_tools(doc: WordDocument) -> list[Tool]:
             line_spacing=line_spacing, indent_left_in=indent_left_in,
         )
         return f"Created {style_type} style {created!r}."
+
+    @tool
+    def modify_style(
+        name: str,
+        style_type: Literal["paragraph", "character"] = "paragraph",
+        font: Optional[str] = None,
+        size_pt: Optional[float] = None,
+        bold: Optional[bool] = None,
+        italic: Optional[bool] = None,
+        underline: Optional[bool] = None,
+        color: Optional[str] = None,
+        alignment: Optional[Literal["left", "center", "right", "justify"]] = None,
+        space_before_pt: Optional[float] = None,
+        space_after_pt: Optional[float] = None,
+        line_spacing: Optional[float] = None,
+        indent_left_in: Optional[float] = None,
+        keep_with_next: Optional[bool] = None,
+    ) -> str:
+        """Change how an existing style looks, so every paragraph using it changes at once (e.g. make all 'Heading 2' dark blue, or set the body font through 'Normal'). Prefer this to formatting many blocks one by one. Only the properties given change.
+
+        Args:
+            name: Style name; list_styles shows what is available.
+            style_type: Whether it is a paragraph or a character style.
+            font: Font family.
+            size_pt: Font size.
+            bold: true for bold, false for not bold.
+            italic: true for italic, false for upright.
+            underline: Underline.
+            color: 6-digit hex or a color name.
+            alignment: Paragraph alignment.
+            space_before_pt: Space above.
+            space_after_pt: Space below.
+            line_spacing: Line spacing multiple.
+            indent_left_in: Left indent.
+            keep_with_next: Keep on the same page as the next paragraph (useful for headings).
+        """
+        changed = doc.modify_style(
+            name, style_type, font=font, size_pt=size_pt, bold=bold, italic=italic, underline=underline,
+            color=color, alignment=alignment, space_before_pt=space_before_pt, space_after_pt=space_after_pt,
+            line_spacing=line_spacing, indent_left_in=indent_left_in, keep_with_next=keep_with_next,
+        )
+        return f"Updated {style_type} style {changed!r}; every paragraph using it follows, unless it overrides the change with its own formatting."
+
+    @tool
+    def set_page_setup(
+        section: Optional[int] = None,
+        paper: Optional[Literal["letter", "legal", "tabloid", "executive", "a3", "a4", "a5"]] = None,
+        orientation: Optional[Literal["portrait", "landscape"]] = None,
+        width_in: Optional[float] = None,
+        height_in: Optional[float] = None,
+        margin_top_in: Optional[float] = None,
+        margin_bottom_in: Optional[float] = None,
+        margin_left_in: Optional[float] = None,
+        margin_right_in: Optional[float] = None,
+        columns: Optional[int] = None,
+        column_spacing_in: Optional[float] = None,
+    ) -> str:
+        """Set paper size, orientation, margins or text columns. Applies to the whole document, or to one section (e.g. a landscape page for a wide table: insert_section_break before and after it, then set that section). Only the settings given change.
+
+        Args:
+            section: Section number (from 1, see list_sections). Omit for every section.
+            paper: Paper size; keeps the current orientation unless orientation is given.
+            orientation: Portrait or landscape.
+            width_in: Custom page width, instead of paper.
+            height_in: Custom page height, instead of paper.
+            margin_top_in: Top margin.
+            margin_bottom_in: Bottom margin.
+            margin_left_in: Left margin.
+            margin_right_in: Right margin.
+            columns: Number of text columns (1 for none).
+            column_spacing_in: Gap between columns.
+        """
+        numbers = doc.set_page_setup(
+            section, paper=paper, orientation=orientation, width_in=width_in, height_in=height_in,
+            margin_top_in=margin_top_in, margin_bottom_in=margin_bottom_in, margin_left_in=margin_left_in,
+            margin_right_in=margin_right_in, columns=columns, column_spacing_in=column_spacing_in,
+        )
+        pages = {s["section"]: s["page"] for s in doc.sections()}
+        lines = [f"{'Section ' + str(n) + ': ' if len(pages) > 1 else 'Page: '}{describe_page(pages[n])}" for n in numbers]
+        return "Updated the page setup.\n" + "\n".join(lines)
+
+    @tool
+    def set_footnote_format(
+        kind: Literal["footnote", "endnote"] = "footnote",
+        number_format: Optional[Literal["decimal", "lower_roman", "upper_roman", "lower_letter", "upper_letter", "symbols"]] = None,
+        start_at: Optional[int] = None,
+        restart: Optional[Literal["continuous", "each_section", "each_page"]] = None,
+    ) -> str:
+        """Set how footnotes or endnotes are numbered across the document: the style of number, the first number, and when numbering starts again.
+
+        Args:
+            kind: Footnotes or endnotes.
+            number_format: decimal 1, 2, 3; lower_roman i, ii; upper_roman I, II; lower_letter a, b; upper_letter A, B; symbols *, †, ‡.
+            start_at: Number of the first note.
+            restart: Number straight through, start again in each section, or (footnotes only) on each page.
+        """
+        result = doc.set_note_format(kind, number_format, start_at, restart)
+        return (f"{kind.capitalize()}s are now numbered {result['format'].replace('_', ' ')}, "
+                f"starting at {result['start_at']}, restart {result['restart'].replace('_', ' ')}.")
 
     @tool
     def set_list_format(blocks: list[str], level: Optional[int] = None, start_at: Optional[int] = None) -> str:
@@ -161,4 +260,5 @@ def format_tools(doc: WordDocument) -> list[Tool]:
         )
         return f"Formatted {count} paragraph(s)."
 
-    return [set_paragraph_style, create_style, set_list_format, format_text, set_paragraph_format]
+    return [set_paragraph_style, create_style, modify_style, set_list_format, format_text, set_paragraph_format,
+            set_page_setup, set_footnote_format]

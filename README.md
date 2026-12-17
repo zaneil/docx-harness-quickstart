@@ -228,7 +228,7 @@ Tables are read and addressed on their column grid, so files with merged cells b
 | Write | `insert_paragraphs`, `insert_table`, `insert_page_break`, `insert_section_break`, `insert_image`, `insert_table_row`, `insert_table_column`, `set_header_footer`, `add_footnote`, `delete_footnote` |
 | Update | `update_paragraph`, `replace_text`, `add_hyperlink`, `remove_hyperlink`, `set_image`, `set_table_cell`, `merge_table_cells`, `unmerge_table_cells`, `move_blocks` |
 | Delete | `delete_blocks`, `delete_table_row`, `delete_table_column` |
-| Style | `set_paragraph_style`, `create_style`, `set_list_format`, `format_text`, `set_paragraph_format`, `format_table_cells`, `set_table_format` |
+| Style | `set_paragraph_style`, `create_style`, `modify_style`, `set_list_format`, `format_text`, `set_paragraph_format`, `set_page_setup`, `set_footnote_format`, `format_table_cells`, `set_table_format` |
 | Review | `accept_revisions`, `reject_revisions` |
 | Raw package | `list_parts`, `read_part_xml`, and `write_part_xml` (only with `include_raw=True`) |
 
@@ -339,11 +339,11 @@ Not covered: edits made through `write_part_xml`; accepting or rejecting tracked
 - Lists: bullet and numbered, nine levels, restarts. The look of a list (number format, bullet character, indents) comes from the document's definitions and is not editable.
 - Hyperlinks: to web and mail addresses. Links to bookmarks inside the document are read (as `#name`) but not created.
 - Pictures: PNG, JPEG and GIF, inline in a paragraph of their own in the body. No floating or wrapped pictures, cropping, or pictures in table cells, headers or footers; pictures already in a file are reported, resized and deleted, not replaced. A deleted picture's file stays in the package.
-- Headers and footers: text, page-number fields, alignment and formatting, for all pages, the first page or even pages (even pages are a setting for the whole document). Without a section number they apply to the whole document; with one, only that section changes: a header it shares is copied first, and the section after it keeps what it showed. Section breaks can be inserted (new page, continuous, even or odd page); page size, margins and columns per section are not editable. Footnotes and endnotes: added after given text or at the end of a paragraph, deleted, and their text read, searched and replaced; note numbering format and placement settings are not editable.
+- Headers and footers: text, page-number fields, alignment and formatting, for all pages, the first page or even pages (even pages are a setting for the whole document). Without a section number they apply to the whole document; with one, only that section changes: a header it shares is copied first, and the section after it keeps what it showed. Section breaks can be inserted (new page, continuous, even or odd page); paper size, orientation, margins and text columns can be set for the whole document or one section (`set_page_setup`). Footnotes and endnotes: added after given text or at the end of a paragraph, deleted, and their text read, searched and replaced; their number format, first number and restart rule can be set for the whole document (`set_note_format`); placement settings are not editable.
 - Preserved on round trip but not editable through the semantic tools: comments, content controls. They can be reached through the raw part tools.
 - Output has been checked with python-docx and macOS `textutil`, not yet in Word itself. The tracked move and column markup, pictures, cell borders and header fields are the parts most likely to need adjusting.
 - The agent cannot see page layout: it does not know page counts or where lines break. `docx_harness.render` can lay a document out with LibreOffice (optional), which the evals use.
-- A well-known style the file does not define (Title, Subtitle, Heading 1-9, List Bullet and List Number with their 2 and 3 variants, Quote, Caption, Header, Footer, Hyperlink, Table Grid) is added the first time it is asked for, in this library's version of its look, not the document theme's. Any other unknown name is an error listing the styles there are; define it with `create_style`.
+- A well-known style the file does not define (Title, Subtitle, Heading 1-9, List Bullet and List Number with their 2 and 3 variants, Quote, Caption, Header, Footer, Hyperlink, Table Grid) is added the first time it is asked for, in this library's version of its look, not the document theme's. Any other unknown name is an error listing the styles there are; define it with `create_style`. `modify_style` changes the formatting an existing style gives (font, size, color, spacing...).
 - Legacy `.doc` files are not supported.
 
 ## Security notes
@@ -361,10 +361,10 @@ Not covered: edits made through `write_part_xml`; accepting or rejecting tracked
 
 | Model | Passed | Draft | Edit | Layout | Redline | Restructure | Tables | Steps per task | Tokens per task | Cost per task | Judge (1-5) |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| `openai/gpt-6-luna` (default) | 24/25 (96%) | 3/4 | 6/6 | 2/2 | 4/4 | 5/5 | 4/4 | 4.1 | 18.6k | $0.0005 | 4.86 |
+| `openai/gpt-6-luna` (default) | 24/25 (96%) | 4/4 | 6/6 | 2/2 | 3/4 | 5/5 | 4/4 | 4.0 | 21.0k | $0.0006 | 4.57 |
 | `openai/gpt-4.1-mini` (previous default, 21 tasks) | 19/21 (90%) | 4/4 | 4/5 | | 4/4 | 4/4 | 3/4 | 3.6 | 13.7k | $0.0023 | 5.0 |
 
-`openai/gpt-6-luna`: one run on 2026-11-24 through OpenRouter, judged by `openai/gpt-6.1-terra`, with LibreOffice laying out every output; the one failure (`letter-header-footer`, as in its first run on 2026-11-23) left the recipient's name out of the letter. `openai/gpt-4.1-mini`: one run on 2026-11-17, judged by `openai/gpt-4.1`; its two failures (`add-link`, `totals-column`) passed on rerun. Each task runs once, so expect a task or so of difference between runs.
+`openai/gpt-6-luna`: one run on 2026-12-17 through OpenRouter, judged by `openai/gpt-6.1-terra`, with LibreOffice laying out every output; the one failure (`tracked-rewrite`) dropped the express-shipping sentence instead of saying the service was withdrawn, which this model does in about half its runs of that task, before and after the page setup, style and note tools were added. `openai/gpt-4.1-mini`: one run on 2026-11-17, judged by `openai/gpt-4.1`; its two failures (`add-link`, `totals-column`) passed on rerun. Each task runs once, so expect a task or so of difference between runs.
 
 ```bash
 uv run python -m evals run                          # default model; needs OPENROUTER_API_KEY

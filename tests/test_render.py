@@ -88,6 +88,21 @@ def test_sections_headers_and_footnotes_land_on_their_pages():
 
 
 @needs_renderer
+def test_note_symbols_and_two_columns_render():
+    doc = WordDocument.open()
+    claim = doc.insert_paragraph("Alpha claim.")
+    doc.add_note(claim, "First source.")
+    doc.add_note(claim, "Second source.")
+    doc.set_note_format(number_format="symbols")
+    assert render.render(doc).pages[0].startswith("Alpha claim.*†")
+    for n in range(100):
+        doc.insert_paragraph(f"Line {n}.")
+    one_column = render.render(doc).page_count
+    doc.set_page_setup(columns=2)
+    assert render.render(doc).page_count < one_column
+
+
+@needs_renderer
 def test_tables_pictures_and_lists_render(tmp_path):
     picture = tmp_path / "dot.png"
     picture.write_bytes(png(40, 20))

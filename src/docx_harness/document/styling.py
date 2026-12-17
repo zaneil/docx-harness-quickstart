@@ -12,6 +12,7 @@ from .ooxml import (
     PPR_ORDER,
     RPR,
     RPR_ORDER,
+    STYLE_ORDER,
     W_NS,
     el,
     ensure_child,
@@ -422,10 +423,7 @@ def create_style(styles_root: etree._Element, name: str, style_type: str = "para
     if _find_style(styles_root, name, style_type) is not None:
         raise StyleError(f"A {style_type} style named {name!r} already exists. Use it as it is, or pick another name.")
     fmt = {k: v for k, v in fmt.items() if v is not None}
-    allowed = RUN_KEYS + (PARAGRAPH_KEYS if style_type == "paragraph" else ())
-    unknown = sorted(set(fmt) - set(allowed))
-    if unknown:
-        raise StyleError(f"A {style_type} style cannot set {', '.join(unknown)}. Options: {', '.join(allowed)}.")
+    _check_format_keys(fmt, style_type)
     style_id = unique_style_id(styles_root, re.sub(r"[^A-Za-z0-9]", "", name) or "Style")
     style = el("w:style", {"w:type": style_type, "w:customStyle": "1", "w:styleId": style_id},
                el("w:name", {"w:val": name}))
@@ -443,6 +441,38 @@ def create_style(styles_root: etree._Element, name: str, style_type: str = "para
             style.remove(props)
     styles_root.append(style)
     return style_id
+
+
+def _check_format_keys(fmt: dict, style_type: str) -> None:
+    allowed = RUN_KEYS + (PARAGRAPH_KEYS if style_type == "paragraph" else ())
+    unknown = sorted(set(fmt) - set(allowed))
+    if unknown:
+        raise StyleError(f"A {style_type} style cannot set {', '.join(unknown)}. Options: {', '.join(allowed)}.")
+
+
+def modify_style(styles_root: etree._Element, style_id: str, style_type: str = "paragraph", **fmt) -> None:
+    """Change the formatting an existing paragraph or character style
+    gives, with the keywords of :func:`create_style`. ``None`` leaves a
+    property as it is; anything not given keeps its current value."""
+    if style_type not in ("paragraph", "character"):
+        raise StyleError("style_type must be 'paragraph' or 'character'.")
+    fmt = {k: v for k, v in fmt.items() if v is not None}
+    if not fmt:
+        raise StyleError("Give at least one formatting property (font, size_pt, bold, color, alignment...).")
+    _check_format_keys(fmt, style_type)
+    style = next((s for s in styles_root.iter(qn("w:style"))
+                  if s.get(qn("w:styleId")) == style_id and s.get(qn("w:type"), "paragraph") == style_type), None)
+    if style is None:
+        raise StyleError(f"No {style_type} style with id {style_id!r}.")
+    paragraph = {k: v for k, v in fmt.items() if k in PARAGRAPH_KEYS}
+    run = {k: v for k, v in fmt.items() if k in RUN_KEYS}
+    # Created in schema order here, so the format helpers find them in place.
+    if paragraph:
+        ensure_child(style, "w:pPr", STYLE_ORDER)
+        apply_paragraph_format(style, **paragraph)
+    if run:
+        ensure_child(style, "w:rPr", STYLE_ORDER)
+        apply_run_format(style, **run)
 
 
 def style_name(styles_root: etree._Element | None, style_id: str | None, style_type: str = "paragraph") -> str:

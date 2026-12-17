@@ -143,6 +143,14 @@ SETTINGS_BEFORE_FOOTNOTE_PR = SETTINGS_BEFORE_EVEN_AND_ODD + [
     "w:alwaysShowPlaceholderText", "w:doNotDemarcateInvalidXml", "w:saveXmlDataOnly", "w:useXSLTWhenSaving",
     "w:saveThroughXslt", "w:showXMLTags", "w:alwaysMergeEmptyNamespace", "w:updateFields", "w:hdrShapeDefaults",
 ]
+# Children of w:style (CT_Style) in schema order.
+STYLE_ORDER = [
+    "w:name", "w:aliases", "w:basedOn", "w:next", "w:link", "w:autoRedefine", "w:hidden", "w:uiPriority",
+    "w:semiHidden", "w:unhideWhenUsed", "w:qFormat", "w:locked", "w:personal", "w:personalCompose",
+    "w:personalReply", "w:rsid", "w:pPr", "w:rPr", "w:tblPr", "w:trPr", "w:tcPr", "w:tblStylePr",
+]
+# Children of w:footnotePr / w:endnotePr in schema order (the note ids only in settings).
+NOTE_PR_ORDER = ["w:pos", "w:numFmt", "w:numStart", "w:numRestart", "w:footnote", "w:endnote"]
 # Children of w:sectPr in schema order (the header and footer references come first).
 SECTPR_ORDER = [
     "w:headerReference", "w:footerReference", "w:footnotePr", "w:endnotePr", "w:type", "w:pgSz",

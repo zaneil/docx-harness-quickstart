@@ -103,6 +103,54 @@ def test_create_style(doc, tmp_path):
     assert "Shout" in {s["name"] for s in doc.list_styles("character")}
 
 
+def test_modify_style_changes_every_paragraph_that_uses_it(doc, tmp_path):
+    heading = doc.insert_paragraph("Results", "Heading 1")
+    body = doc.insert_paragraph("Body text.")
+    assert doc.modify_style("heading 1", color="navy", size_pt=20, bold=False, keep_with_next=True) == "heading 1"
+    assert doc.modify_style("Normal", font="Georgia", space_after_pt=6) == "Normal"
+    info = doc.read(heading, 2, include_formatting=True, resolve_styles=True)["blocks"]
+    assert info[0]["style_format"]["run"]["color"] == "000080" and info[0]["style_format"]["run"]["size_pt"] == 20
+    assert info[1]["style_format"]["run"]["font"] == "Georgia"
+
+    styles = reopen_with_python_docx(doc, tmp_path).styles
+    assert styles["Heading 1"].font.size.pt == 20 and styles["Heading 1"].font.bold is False
+    assert styles["Heading 1"].paragraph_format.keep_with_next
+    assert styles["Normal"].font.name == "Georgia" and styles["Normal"].paragraph_format.space_after.pt == 6
+    assert body  # the paragraphs themselves carry no direct formatting
+    assert "<w:rFonts" not in doc.read_part_xml("word/document.xml")
+
+
+def test_modify_style_keeps_schema_order_and_adds_missing_well_known_styles(tmp_path):
+    document = bare_doc()
+    styles = document._styles_root()
+    styles.append(styling_element('<w:style w:type="character" w:styleId="Loud"><w:name w:val="Loud"/>'
+                                  '<w:rPr><w:b/></w:rPr></w:style>'))
+    styles.append(styling_element('<w:style w:type="paragraph" w:styleId="Note"><w:name w:val="Note"/>'
+                                  '<w:rPr><w:i/></w:rPr><w:tblPr/></w:style>'))
+    document.modify_style("Note", alignment="center", color="red")
+    note = next(s for s in styles if s.get(qn("w:styleId")) == "Note")
+    assert [child.tag.split("}")[1] for child in note] == ["name", "pPr", "rPr", "tblPr"]
+    assert document.modify_style("Loud", style_type="character", italic=True) == "Loud"
+    assert document.modify_style("Heading 4", underline=True) == "heading 4"  # the file lacked it
+    assert "heading 4" in {s["name"] for s in document.list_styles("paragraph")}
+
+    with pytest.raises(StyleError, match="cannot set alignment"):
+        document.modify_style("Loud", style_type="character", alignment="center")
+    with pytest.raises(StyleError, match="at least one formatting property"):
+        document.modify_style("Note")
+    with pytest.raises(StyleError, match="No paragraph style named 'Fancy'"):
+        document.modify_style("Fancy", bold=True)
+    reopened = reopen_with_python_docx(document, tmp_path)
+    assert reopened.styles["Note"].paragraph_format.alignment == 1  # center
+    assert reopened.styles["Loud"].font.italic and reopened.styles["Loud"].font.bold
+
+
+def styling_element(xml: str):
+    from docx_harness.document.package import parse_xml
+
+    return parse_xml(f"<w:root {W}>{xml}</w:root>".encode())[0]
+
+
 # --------------------------------------------------------------------- lists
 
 def test_a_new_numbered_list_starts_at_one_and_items_carry_it_on(doc, tmp_path):
@@ -576,7 +624,101 @@ def test_a_first_page_header_for_one_section(doc, tmp_path):
     assert [s.different_first_page_header_footer for s in reopen_with_python_docx(doc, tmp_path).sections] == [False, True]
 
 
+def test_page_setup_for_the_whole_document(doc, tmp_path):
+    doc.insert_paragraph("Text.")
+    assert doc.sections()[0]["page"] == {
+        "paper": "letter", "orientation": "portrait", "width_in": 8.5, "height_in": 11.0,
+        "margins_in": {"top": 1.0, "bottom": 1.0, "left": 1.0, "right": 1.0}, "columns": 1,
+    }
+    assert doc.set_page_setup(paper="a4", orientation="landscape", margin_left_in=0.75, margin_right_in=0.75) == [1]
+    page = doc.sections()[0]["page"]
+    assert (page["paper"], page["orientation"], page["width_in"], page["height_in"]) == ("a4", "landscape", 11.69, 8.27)
+    assert page["margins_in"] == {"top": 1.0, "bottom": 1.0, "left": 0.75, "right": 0.75}
+    doc.set_page_setup(paper="letter")  # keeps the orientation
+    assert doc.sections()[0]["page"]["orientation"] == "landscape" and doc.sections()[0]["page"]["width_in"] == 11
+    doc.set_page_setup(columns=2, column_spacing_in=0.3)
+    assert doc.sections()[0]["page"]["columns"] == 2 and doc.sections()[0]["page"]["column_spacing_in"] == 0.3
+    assert abs(doc._text_width_in() - 9.5) < 0.01  # pictures are sized to the new text width
+
+    sect = reopen_with_python_docx(doc, tmp_path).sections[0]
+    assert sect.orientation == 1 and round(sect.page_width.inches, 2) == 11 and round(sect.left_margin.inches, 2) == 0.75
+    assert sect.header_distance.inches == 0.5  # the other margin attributes are kept
+    xml = doc.read_part_xml("word/document.xml")
+    assert xml.index("<w:pgSz") < xml.index("<w:pgMar") < xml.index("<w:cols")
+
+    doc.set_page_setup(orientation="portrait", columns=1)
+    assert doc.sections()[0]["page"]["orientation"] == "portrait" and doc.sections()[0]["page"]["columns"] == 1
+    assert 'w:orient' not in doc.read_part_xml("word/document.xml")
+    doc.set_page_setup(width_in=6, height_in=9)
+    assert doc.sections()[0]["page"]["paper"] == "custom"
+
+
+def test_page_setup_for_one_section_and_errors(doc, tmp_path):
+    intro, chapter, appendix = three_paragraphs(doc)
+    doc.insert_section_break(intro)
+    doc.insert_section_break(chapter)
+    assert doc.set_page_setup(2, orientation="landscape") == [2]
+    assert [s["page"]["orientation"] for s in doc.sections()] == ["portrait", "landscape", "portrait"]
+    assert [s.orientation for s in reopen_with_python_docx(doc, tmp_path).sections] == [0, 1, 0]
+
+    before = doc.read_part_xml("word/document.xml")
+    with pytest.raises(DocumentError, match="less than 1 inch for text on section 1"):
+        doc.set_page_setup(margin_left_in=4, margin_right_in=4)
+    with pytest.raises(DocumentError, match="narrower than 0.5 inch"):
+        doc.set_page_setup(columns=12)
+    with pytest.raises(DocumentError, match="Unknown paper 'b5'"):
+        doc.set_page_setup(paper="B5")
+    with pytest.raises(DocumentError, match="either paper or width_in"):
+        doc.set_page_setup(paper="a4", width_in=8)
+    with pytest.raises(DocumentError, match="at least one setting"):
+        doc.set_page_setup(1)
+    with pytest.raises(DocumentError, match="Section 4 does not exist"):
+        doc.set_page_setup(4, columns=2)
+    assert doc.read_part_xml("word/document.xml") == before  # nothing half done
+
+
+def test_page_setup_on_a_section_without_size_or_margins(tmp_path):
+    document = bare_doc("<w:p><w:r><w:t>x</w:t></w:r></w:p>")
+    document.set_page_setup(margin_top_in=0.5)
+    sect = document._sections()[0]
+    assert sect.find(qn("w:pgSz")).get(qn("w:w")) == "12240"
+    margins = sect.find(qn("w:pgMar"))
+    assert margins.get(qn("w:top")) == "720" and margins.get(qn("w:gutter")) == "0"
+    assert round(reopen_with_python_docx(document, tmp_path).sections[0].top_margin.inches, 2) == 0.5
+
+
 # ----------------------------------------------------------------- footnotes
+
+def test_note_number_format(doc, tmp_path):
+    assert doc.note_format() == {"format": "decimal", "start_at": 1, "restart": "continuous"}
+    assert doc.note_format("endnote")["format"] == "lower_roman"
+    block = doc.insert_paragraph("A claim.")
+    doc.insert_section_break(block)
+    # Set before any note exists: the settings entry gets its separators when the part is made.
+    assert doc.set_note_format(number_format="symbols", restart="each_page") == {
+        "format": "symbols", "start_at": 1, "restart": "each_page"}
+    doc.add_note(block, "Source.")
+    assert doc.set_note_format("endnote", number_format="upper-roman", start_at=3)["start_at"] == 3
+
+    settings = doc.read_part_xml("word/settings.xml")
+    footnote_pr = settings[settings.index("<w:footnotePr>"):settings.index("</w:footnotePr>")]
+    assert footnote_pr.index('w:numFmt w:val="chicago"') < footnote_pr.index("w:numRestart") < footnote_pr.index('w:id="-1"')
+    for sect in doc._sections():  # every section carries it: LibreOffice reads only these
+        assert sect.find(qn("w:footnotePr")).find(qn("w:numFmt")).get(qn("w:val")) == "chicago"
+        assert sect.find(qn("w:endnotePr")).find(qn("w:numStart")).get(qn("w:val")) == "3"
+    xml = doc.read_part_xml("word/document.xml")
+    assert xml.index("<w:footnotePr>") < xml.index("<w:endnotePr>") < xml.index("<w:pgSz")
+    reopen_with_python_docx(doc, tmp_path)
+
+    with pytest.raises(DocumentError, match="Invalid restart 'each_page' for endnotes"):
+        doc.set_note_format("endnote", restart="each_page")
+    with pytest.raises(DocumentError, match="Unknown number_format 'stars'"):
+        doc.set_note_format(number_format="stars")
+    with pytest.raises(DocumentError, match="start_at must be"):
+        doc.set_note_format(start_at=0)
+    with pytest.raises(DocumentError, match="Give number_format"):
+        doc.set_note_format()
+
 
 def test_add_footnotes_and_endnotes(doc, tmp_path):
     first = doc.insert_paragraph("Sales rose in 2024. Costs fell.")
