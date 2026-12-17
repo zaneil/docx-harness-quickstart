@@ -757,6 +757,17 @@ class WordDocument(StoriesMixin, NotesMixin, ListsMixin, TablesMixin, MediaMixin
         style_id = styling.create_style(root, name, style_type, based_on_id, **fmt)
         return styling.style_name(root, style_id, style_type)
 
+    def modify_style(self, name: str, style_type: str = "paragraph", **fmt) -> str:
+        """Change how an existing style looks, everywhere it is used; returns
+        its name. ``fmt`` takes the keywords of :meth:`create_style`; ``None``
+        leaves a property as it is. A well-known style the file lacks
+        (Heading 4, Caption...) is added first. Style definitions are not
+        tracked changes."""
+        style_id = self._style_id(name, style_type)
+        root = self._styles_root()
+        styling.modify_style(root, style_id, style_type, **fmt)
+        return styling.style_name(root, style_id, style_type)
+
     def set_paragraph_style(self, ref: str, style: str) -> int:
         """Apply a paragraph style by name or id. Returns the number of
         paragraphs whose style actually changed."""

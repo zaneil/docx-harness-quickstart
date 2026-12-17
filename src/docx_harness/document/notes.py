@@ -14,9 +14,12 @@ from lxml import etree
 from .common import DocumentError, _lines
 from .ooxml import (
     HYPERLINK,
+    NOTE_PR_ORDER,
+    SECTPR_ORDER,
     SETTINGS_BEFORE_FOOTNOTE_PR,
     W_NS,
     el,
+    ensure_child,
     insert_after_any,
     isolate_range,
     iter_runs,
@@ -31,6 +34,13 @@ _NOTES_TYPES = {
     "endnote": "application/vnd.openxmlformats-officedocument.wordprocessingml.endnotes+xml",
 }
 _SEPARATORS = (("-1", "separator"), ("0", "continuationSeparator"))
+# Number formats: our names -> w:numFmt values (Word's "chicago" is *, †, ‡, §).
+_FORMATS = {"decimal": "decimal", "lower_roman": "lowerRoman", "upper_roman": "upperRoman",
+            "lower_letter": "lowerLetter", "upper_letter": "upperLetter", "symbols": "chicago"}
+_FORMAT_NAMES = {v: k for k, v in _FORMATS.items()}
+_DEFAULT_FORMATS = {"footnote": "decimal", "endnote": "lowerRoman"}  # Word's
+_RESTARTS = {"continuous": "continuous", "each_section": "eachSect", "each_page": "eachPage"}
+_RESTART_NAMES = {v: k for k, v in _RESTARTS.items()}
 
 
 def _kind(kind: str) -> str:
@@ -96,13 +106,85 @@ class NotesMixin:
             _NOTES_TYPES[kind],
         )
         self.package.relate(self.package.main_document_part, f"{kind}s", name)
-        settings = self._settings_root()
-        if settings.find(qn(f"w:{kind}Pr")) is None:
-            properties = el(f"w:{kind}Pr", None, *(el(f"w:{kind}", {"w:id": note_id}) for note_id, _ in _SEPARATORS))
-            earlier = SETTINGS_BEFORE_FOOTNOTE_PR + (["w:footnotePr"] if kind == "endnote" else [])
-            insert_after_any(settings, properties, earlier)
+        properties = self._settings_note_properties(kind)
+        if properties.find(qn(f"w:{kind}")) is None:  # the separators Word expects listed
+            for note_id, _ in _SEPARATORS:
+                properties.append(el(f"w:{kind}", {"w:id": note_id}))
         self._bind()
         return self.package.xml(name)
+
+    def _settings_note_properties(self, kind: str) -> etree._Element:
+        """``w:footnotePr`` / ``w:endnotePr`` in the settings part, created when missing."""
+        settings = self._settings_root()
+        properties = settings.find(qn(f"w:{kind}Pr"))
+        if properties is None:
+            properties = el(f"w:{kind}Pr")
+            earlier = SETTINGS_BEFORE_FOOTNOTE_PR + (["w:footnotePr"] if kind == "endnote" else [])
+            insert_after_any(settings, properties, earlier)
+        return properties
+
+    def note_format(self, kind: str = "footnote") -> dict:
+        """How footnotes (or endnotes) are numbered: ``format`` (decimal,
+        lower_roman, upper_roman, lower_letter, upper_letter, symbols),
+        ``start_at`` and ``restart`` (continuous, each_section, each_page),
+        as the first section shows them (changes nothing)."""
+        kind = _kind(kind)
+        found = {"w:numFmt": _DEFAULT_FORMATS[kind], "w:numStart": "1", "w:numRestart": "continuous"}
+        settings = self.package.xml(self.package.settings_part) if self.package.settings_part else None
+        layers = [settings.find(qn(f"w:{kind}Pr")) if settings is not None else None,
+                  self._sections()[0].find(qn(f"w:{kind}Pr"))]  # a section's own settings win
+        for properties in layers:
+            for tag in found:
+                child = properties.find(qn(tag)) if properties is not None else None
+                if child is not None and child.get(qn("w:val")):
+                    found[tag] = child.get(qn("w:val"))
+        start = found["w:numStart"]
+        return {
+            "format": _FORMAT_NAMES.get(found["w:numFmt"], found["w:numFmt"]),
+            "start_at": int(start) if start.isdigit() else 1,
+            "restart": _RESTART_NAMES.get(found["w:numRestart"], found["w:numRestart"]),
+        }
+
+    def set_note_format(self, kind: str = "footnote", number_format: str | None = None,
+                        start_at: int | None = None, restart: str | None = None) -> dict:
+        """Set how footnotes (or endnotes) are numbered, for the whole
+        document. ``number_format`` is decimal (1, 2, 3), lower_roman (i, ii),
+        upper_roman (I, II), lower_letter (a, b), upper_letter (A, B) or
+        symbols (*, †, ‡); ``start_at`` the first number; ``restart`` is
+        continuous, each_section or (footnotes only) each_page. ``None``
+        leaves a setting as it is. Returns :meth:`note_format`.
+
+        Written to the settings part and to every section that sets its own,
+        which Word reads first. Not recorded as a tracked change."""
+        kind = _kind(kind)
+        values = {}
+        if number_format is not None:
+            key = str(number_format).strip().lower().replace(" ", "_").replace("-", "_")
+            if key not in _FORMATS:
+                raise DocumentError(f"Unknown number_format {number_format!r}. Use one of {', '.join(_FORMATS)}.")
+            values["w:numFmt"] = _FORMATS[key]
+        if start_at is not None:
+            if int(start_at) != start_at or not 1 <= start_at <= 32767:
+                raise DocumentError("start_at must be a whole number from 1 to 32767.")
+            values["w:numStart"] = str(int(start_at))
+        if restart is not None:
+            key = str(restart).strip().lower().replace(" ", "_").replace("-", "_")
+            allowed = list(_RESTARTS) if kind == "footnote" else ["continuous", "each_section"]
+            if key not in allowed:
+                raise DocumentError(f"Invalid restart {restart!r} for {kind}s. Use one of {', '.join(allowed)}.")
+            values["w:numRestart"] = _RESTARTS[key]
+        if not values:
+            raise DocumentError("Give number_format, start_at or restart.")
+        targets = [self._settings_note_properties(kind)]
+        for sect in self._sections():
+            own = sect.find(qn(f"w:{kind}Pr"))
+            # Word reads a section's numbering before the document's; LibreOffice
+            # reads only the section's, so the setting goes on every section.
+            targets.append(own if own is not None else ensure_child(sect, f"w:{kind}Pr", SECTPR_ORDER))
+        for properties in targets:
+            for tag, value in values.items():
+                ensure_child(properties, tag, NOTE_PR_ORDER).set(qn("w:val"), value)
+        return self.note_format(kind)
 
     def _next_note_id(self, root: etree._Element, kind: str) -> str:
         ids = [int(n.get(qn("w:id"))) for n in root.iter(qn(f"w:{kind}"))

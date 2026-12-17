@@ -83,6 +83,7 @@ async def test_builtin_tools_end_to_end(doc):
         "b2 [heading 1] Summary",
         "b4 [table] 2x2 table: Q | Rev",
         "b3 [Normal] Revenue grew 10 percent.",
+        "Page: Letter portrait, 1 in margins",
     ]
 
     assert await registry.aexecute("replace_text", {"find": "10 percent", "replace": "12 percent"}) == "Replaced 1 occurrence(s)."
@@ -283,6 +284,26 @@ def test_style_tools(doc):
     assert "Character styles" not in listing and "Callout" in registry.execute("list_styles", {})
 
 
+def test_modify_style_page_setup_and_footnote_format_tools(doc):
+    registry = ToolRegistry(default_tools(doc))
+    doc.insert_paragraph("Title", "Heading 1")
+    assert registry.execute("modify_style", {"name": "Heading 1", "color": "1F4E79", "size_pt": 18}).startswith(
+        "Updated paragraph style 'heading 1'; every paragraph using it follows")
+    assert "No paragraph style named 'Fancy'" in registry.execute("modify_style", {"name": "Fancy", "bold": True})
+
+    assert registry.execute("set_page_setup", {"paper": "a4", "orientation": "landscape"}) == (
+        "Updated the page setup.\nPage: A4 landscape, 1 in margins")
+    assert registry.execute("set_page_setup", {"margin_left_in": 0.5, "columns": 2}) == (
+        "Updated the page setup.\nPage: A4 landscape, margins top 1, bottom 1, left 0.5, right 1 in, 2 columns 0.5 in apart")
+    assert registry.execute("set_page_setup", {"columns": 40}).startswith("Error: columns must be")
+
+    assert registry.execute("set_footnote_format", {"number_format": "lower_letter"}) == (
+        "Footnotes are now numbered lower letter, starting at 1, restart continuous.")
+    doc.add_note("b1", "A note.")
+    assert "word/footnotes.xml (footnotes, numbered lower letter from 1, restart continuous):" in registry.execute(
+        "read_headers_footnotes", {})
+
+
 def test_image_tool_and_image_root(doc, tmp_path):
     inside = tmp_path / "assets"
     inside.mkdir()
@@ -410,9 +431,11 @@ def test_section_and_footnote_tools(doc):
         "Set the header for section 2 (word/header2.xml).")
     assert registry.execute("list_sections", {}).splitlines() == [
         "Section 1: blocks b1..b3, starts new page",
+        "  page: Letter portrait, 1 in margins",
         "  header: default word/header1.xml",
         "  footer: none",
         "Section 2: blocks b2..b2, starts new page",
+        "  page: Letter portrait, 1 in margins",
         "  header: default word/header2.xml",
         "  footer: none",
     ]

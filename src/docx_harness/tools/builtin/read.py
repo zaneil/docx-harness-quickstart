@@ -7,13 +7,13 @@ from typing import Optional
 
 from ...document import WordDocument
 from ..base import Tool, tool
-from .common import CREATABLE_STYLES, outline_line
+from .common import CREATABLE_STYLES, describe_page, outline_line
 
 
 def read_tools(doc: WordDocument) -> list[Tool]:
     @tool(read_only=True)
     def get_outline(start: Optional[str] = None, limit: int = 200) -> str:
-        """List the document's blocks in order, one line each: id, style and a short text preview. Call this first to learn the block ids.
+        """List the document's blocks in order, one line each: id, style and a short text preview, then the page setup. Call this first to learn the block ids.
 
         Args:
             start: Block id to start from. Omit to start at the top.
@@ -26,6 +26,8 @@ def read_tools(doc: WordDocument) -> list[Tool]:
         total = len(doc)
         if len(entries) < total:
             lines.append(f"({len(entries)} of {total} blocks shown; pass start to continue)")
+        if start is None and doc.section_count() == 1:
+            lines.append(f"Page: {describe_page(doc.sections()[0]['page'])}")
         return "\n".join(lines)
 
     @tool(read_only=True)
@@ -78,6 +80,12 @@ def read_tools(doc: WordDocument) -> list[Tool]:
             else:
                 lines = [f"  {text}" for text in story["paragraphs"] if text.strip()]
             pages = {"first": ", first page only", "even": ", even pages"}.get(story.get("page"), "")
+            if "notes" in story:
+                numbering = doc.note_format(story["kind"])
+                default = "decimal" if story["kind"] == "footnotes" else "lower_roman"
+                if numbering != {"format": default, "start_at": 1, "restart": "continuous"}:
+                    pages += (f", numbered {numbering['format'].replace('_', ' ')} from {numbering['start_at']}"
+                              f", restart {numbering['restart'].replace('_', ' ')}")
             if story.get("sections"):
                 numbers = story["sections"]
                 pages += f", section{'s' * (len(numbers) > 1)} {', '.join(map(str, numbers))}"
@@ -89,12 +97,13 @@ def read_tools(doc: WordDocument) -> list[Tool]:
 
     @tool(read_only=True, available=lambda: doc.section_count() > 1)
     def list_sections() -> str:
-        """List the document's sections: the blocks each covers, how it starts, and which header and footer parts it shows ('from section N' when it shows an earlier section's). Pass a section number to set_header_footer to change only that section."""
+        """List the document's sections: the blocks each covers, how it starts, its page setup, and which header and footer parts it shows ('from section N' when it shows an earlier section's). Pass a section number to set_header_footer to change only that section."""
         lines = []
         for s in doc.sections():
             span = f"{s['start']}..{s['end']}" if s["start"] else "(empty)"
             first = ", different first page" if s["first_page_different"] else ""
             lines.append(f"Section {s['section']}: blocks {span}, starts {s['start_type'].replace('_', ' ')}{first}")
+            lines.append(f"  page: {describe_page(s['page'])}")
             for kind in ("header", "footer"):
                 shown = [
                     f"{page} {info['part']}" + (f" (from section {info['from_section']})" if "from_section" in info else "")

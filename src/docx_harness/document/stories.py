@@ -54,6 +54,16 @@ _SETTINGS_TYPE = "application/vnd.openxmlformats-officedocument.wordprocessingml
 # Section start types: our names -> w:type values.
 _START_TYPES = {"new_page": "nextPage", "continuous": "continuous", "even_page": "evenPage", "odd_page": "oddPage"}
 _START_NAMES = {**{v: k for k, v in _START_TYPES.items()}, "nextColumn": "next_column"}
+# Paper sizes, portrait (width, height) in twips.
+_PAPER = {
+    "letter": (12240, 15840), "legal": (12240, 20160), "tabloid": (15840, 24480), "executive": (10440, 15120),
+    "a3": (16838, 23811), "a4": (11906, 16838), "a5": (8391, 11906),
+}
+_TWIPS = 1440  # per inch
+_MARGIN_SIDES = ("top", "bottom", "left", "right")
+# Word's own defaults for a section that has no w:pgSz / w:pgMar.
+_DEFAULT_MARGINS = {"w:top": "1440", "w:right": "1440", "w:bottom": "1440", "w:left": "1440",
+                    "w:header": "720", "w:footer": "720", "w:gutter": "0"}
 
 
 def _ends_section(block: etree._Element) -> bool:
@@ -69,6 +79,39 @@ def _section_type(sect: etree._Element) -> str:
 
 def _flag_on(element: etree._Element | None) -> bool:
     return element is not None and element.get(_VAL, "true").lower() not in ("0", "false", "off")
+
+
+def _twips(element: etree._Element | None, attribute: str, default: int) -> int:
+    try:
+        return int(float(element.get(qn(attribute))))
+    except (AttributeError, TypeError, ValueError):
+        return default
+
+
+def _inches(twips: int) -> float:
+    return round(twips / _TWIPS, 2)
+
+
+def _page_setup(sect: etree._Element) -> dict:
+    """Paper, orientation, size, margins and columns of one section, in
+    inches; Word's defaults (Letter, 1in margins) for what the file leaves out."""
+    size, margins, cols = sect.find(qn("w:pgSz")), sect.find(qn("w:pgMar")), sect.find(qn("w:cols"))
+    width, height = _twips(size, "w:w", 12240), _twips(size, "w:h", 15840)
+    portrait = (min(width, height), max(width, height))
+    paper = next((name for name, dims in _PAPER.items()
+                  if all(abs(a - b) <= 20 for a, b in zip(dims, portrait))), "custom")
+    landscape = (size is not None and size.get(qn("w:orient")) == "landscape") or width > height
+    setup = {
+        "paper": paper,
+        "orientation": "landscape" if landscape else "portrait",
+        "width_in": _inches(width),
+        "height_in": _inches(height),
+        "margins_in": {side: _inches(_twips(margins, f"w:{side}", 1440)) for side in _MARGIN_SIDES},
+        "columns": max(1, _twips(cols, "w:num", 1)),
+    }
+    if setup["columns"] > 1:
+        setup["column_spacing_in"] = _inches(_twips(cols, "w:space", 720))
+    return setup
 
 
 class StoriesMixin:
@@ -223,6 +266,7 @@ class StoriesMixin:
                 "end": self._id_of(blocks[-1]) if blocks else None,
                 "start_type": _START_NAMES.get(_section_type(sect), _section_type(sect)),
                 "first_page_different": _flag_on(sect.find(qn("w:titlePg"))),
+                "page": _page_setup(sect),
             }
             for kind in ("header", "footer"):
                 shown = {}
@@ -264,6 +308,122 @@ class StoriesMixin:
         self.edits.insert_block(self._body, self._body.index(block) + 1, p)
         self._id_of(p)
         return index + 2
+
+    def set_page_setup(
+        self,
+        section: int | None = None,
+        *,
+        paper: str | None = None,
+        orientation: str | None = None,
+        width_in: float | None = None,
+        height_in: float | None = None,
+        margin_top_in: float | None = None,
+        margin_bottom_in: float | None = None,
+        margin_left_in: float | None = None,
+        margin_right_in: float | None = None,
+        columns: int | None = None,
+        column_spacing_in: float | None = None,
+    ) -> list[int]:
+        """Change the page setup of one section (numbered from 1, see
+        :meth:`sections`) or, without ``section``, of every section.
+        ``paper`` is one of letter, legal, tabloid, executive, a3, a4, a5;
+        ``width_in`` / ``height_in`` give a custom size instead. Changing the
+        paper keeps the orientation unless ``orientation`` ("portrait" or
+        "landscape") is also given. Margins are in inches; ``columns`` is the
+        number of text columns, ``column_spacing_in`` the gap between them.
+        ``None`` leaves a setting as it is. Returns the section numbers changed.
+
+        Section properties are layout: they are not recorded as tracked changes."""
+        given = {k: v for k, v in {
+            "paper": paper, "orientation": orientation, "width_in": width_in, "height_in": height_in,
+            "margin_top_in": margin_top_in, "margin_bottom_in": margin_bottom_in, "margin_left_in": margin_left_in,
+            "margin_right_in": margin_right_in, "columns": columns, "column_spacing_in": column_spacing_in,
+        }.items() if v is not None}
+        if not given:
+            raise DocumentError("Give at least one setting: paper, orientation, width_in, height_in, a margin, or columns.")
+        if paper is not None and (width_in is not None or height_in is not None):
+            raise DocumentError("Give either paper or width_in / height_in, not both.")
+        if paper is not None:
+            paper = str(paper).strip().lower().replace(" ", "")
+            if paper not in _PAPER:
+                raise DocumentError(f"Unknown paper {paper!r}. Use one of {', '.join(_PAPER)}, or width_in and height_in.")
+        if orientation is not None:
+            orientation = str(orientation).strip().lower()
+            if orientation not in ("portrait", "landscape"):
+                raise DocumentError("orientation must be 'portrait' or 'landscape'.")
+        for key in ("width_in", "height_in"):
+            if key in given and not 1 <= float(given[key]) <= 22:
+                raise DocumentError(f"{key} must be between 1 and 22 inches.")
+        for key in ("margin_top_in", "margin_bottom_in", "margin_left_in", "margin_right_in", "column_spacing_in"):
+            if key in given and not 0 <= float(given[key]) <= 10:
+                raise DocumentError(f"{key} must be between 0 and 10 inches.")
+        if columns is not None and (int(columns) != columns or not 1 <= columns <= 12):
+            raise DocumentError("columns must be a whole number from 1 to 12.")
+
+        sections = self._sections()
+        indices = range(len(sections)) if section is None else [self._section_index(section)]
+        # Work out every section's new values first, so a bad combination changes nothing.
+        planned = []
+        for index in indices:
+            sect = sections[index]
+            current = _page_setup(sect)
+            size = sect.find(qn("w:pgSz"))
+            width = round(float(width_in) * _TWIPS) if width_in is not None else _twips(size, "w:w", 12240)
+            height = round(float(height_in) * _TWIPS) if height_in is not None else _twips(size, "w:h", 15840)
+            if paper is not None:
+                width, height = _PAPER[paper]
+            if paper is not None or orientation is not None:
+                landscape = (orientation or current["orientation"]) == "landscape"
+                width, height = sorted((width, height), reverse=landscape)
+            else:
+                landscape = width > height
+            margins = sect.find(qn("w:pgMar"))
+            sides = {side: _twips(margins, f"w:{side}", 1440) for side in _MARGIN_SIDES}
+            for side in _MARGIN_SIDES:
+                value = given.get(f"margin_{side}_in")
+                if value is not None:
+                    sides[side] = round(float(value) * _TWIPS)
+            text_width = width - sides["left"] - sides["right"]
+            text_height = height - sides["top"] - sides["bottom"]
+            where = f"section {index + 1}" if len(sections) > 1 else "the page"
+            if text_width < _TWIPS or text_height < _TWIPS:
+                raise DocumentError(
+                    f"The margins leave less than 1 inch for text on {where} "
+                    f"({_inches(width)} x {_inches(height)} in). Use smaller margins or a larger page."
+                )
+            cols = sect.find(qn("w:cols"))
+            count = int(columns) if columns is not None else current["columns"]
+            spacing = (round(float(column_spacing_in) * _TWIPS) if column_spacing_in is not None
+                       else _twips(cols, "w:space", 720))
+            if count > 1 and (text_width - (count - 1) * spacing) / count < _TWIPS / 2:
+                raise DocumentError(
+                    f"{count} columns would be narrower than 0.5 inch on {where}. Use fewer columns or less spacing."
+                )
+            planned.append((sect, width, height, landscape, sides, count, spacing))
+
+        for sect, width, height, landscape, sides, count, spacing in planned:
+            size = ensure_child(sect, "w:pgSz", SECTPR_ORDER)
+            size.set(qn("w:w"), str(width))
+            size.set(qn("w:h"), str(height))
+            if landscape:
+                size.set(qn("w:orient"), "landscape")
+            else:
+                size.attrib.pop(qn("w:orient"), None)
+            margins = sect.find(qn("w:pgMar"))
+            if margins is None:
+                margins = ensure_child(sect, "w:pgMar", SECTPR_ORDER)
+                for attribute, value in _DEFAULT_MARGINS.items():
+                    margins.set(qn(attribute), value)
+            for side, value in sides.items():
+                margins.set(qn(f"w:{side}"), str(value))
+            if columns is not None or column_spacing_in is not None:
+                cols = ensure_child(sect, "w:cols", SECTPR_ORDER)
+                for child in list(cols):  # unequal widths give way to equal columns
+                    cols.remove(child)
+                cols.attrib.pop(qn("w:equalWidth"), None)
+                cols.set(qn("w:num"), str(count))
+                cols.set(qn("w:space"), str(spacing))
+        return [index + 1 for index in indices]
 
     def _references(self, kind: str) -> list[etree._Element]:
         return [ref for sect in self._sections() for ref in sect.findall(qn(f"w:{kind}Reference"))]

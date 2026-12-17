@@ -154,3 +154,19 @@ def normalize_paragraphs(items: list, available_styles: set[str]) -> list[dict]:
         else:
             out.append(_item(text, style, level))
     return out
+
+
+def describe_page(page: dict) -> str:
+    """One line for a section's page setup, as ``sections()`` reports it."""
+    paper = page["paper"].upper() if page["paper"].startswith("a") else page["paper"].capitalize()
+    if page["paper"] == "custom":
+        paper = f"{page['width_in']:g} x {page['height_in']:g} in"
+    margins = page["margins_in"]
+    if len(set(margins.values())) == 1:
+        margin_text = f"{margins['top']:g} in margins"
+    else:
+        margin_text = "margins " + ", ".join(f"{side} {value:g}" for side, value in margins.items()) + " in"
+    text = f"{paper} {page['orientation']}, {margin_text}"
+    if page["columns"] > 1:
+        text += f", {page['columns']} columns {page['column_spacing_in']:g} in apart"
+    return text
